@@ -1,0 +1,9 @@
+test,passed,detail
+V1 conservation,True,1200 runs (6 scenarios x 5 policies x 40 seeds); every customer served exactly once
+"V2 time ordering, waits >= 0",True,1200 runs (6 scenarios x 5 policies x 40 seeds)
+V3 FCFS order (single line),True,1200 runs (6 scenarios x 5 policies x 40 seeds)
+V4 staff capacity,True,"1200 runs (6 scenarios x 5 policies x 40 seeds); no overlap per staff, jobs <= N(t)"
+V5 class assigned at counter entry,True,1200 runs (6 scenarios x 5 policies x 40 seeds)
+V7 staff-time bookkeeping,True,"1200 runs (6 scenarios x 5 policies x 40 seeds); busy time balances, util <= 1"
+V6 reproducibility and CRN,True,same seed -> identical outputs; two staffing levels see identical arrivals and kiosk starts
+"V8 Erlang-C (M/M/4, rho = 0.75)",True,simulated Wq = 0.4980 +/- 0.0251 min (30 runs) vs Erlang C 0.5094 min

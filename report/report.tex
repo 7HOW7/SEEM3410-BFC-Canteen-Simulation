@@ -1,0 +1,231 @@
+\documentclass[11pt,a4paper]{article}
+% Format rules (SEEM3410 guidelines): <= 8 A4 pages, >= 11 pt everywhere, margins >= 2 cm, page numbers.
+% Page number sits inside the 2 cm margin box: bottom margin 2.9 cm, footskip 0.8 cm.
+\usepackage[left=2.1cm,right=2.1cm,top=2.1cm,bottom=2.9cm,footskip=0.8cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[protrusion=false]{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{makecell}
+\usepackage{array}
+\usepackage{placeins}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{amsmath}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue]{hyperref}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{8pt}{3pt}
+\titlespacing*{\subsection}{0pt}{5pt}{2pt}
+\titleformat{\section}{\large\bfseries}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\captionsetup{font=normalsize,labelfont=bf,skip=3pt}
+\setlist{nosep,leftmargin=1.3em}
+\setlength{\parskip}{3pt}\setlength{\parindent}{0pt}
+\setlength{\textfloatsep}{8pt}\setlength{\floatsep}{6pt}\setlength{\intextsep}{6pt}
+\renewcommand{\arraystretch}{1.05}
+\setcellgapes{1pt}
+\algrenewcommand\algorithmicindent{1.2em}
+\algrenewcommand\alglinenumber[1]{\normalsize #1:}
+\newcommand{\repourl}{\textcolor{red}{[GitHub URL to be inserted]}}
+
+\begin{document}
+\begin{center}
+{\Large\bfseries Staffing the Lunch Rush: Simulating Kiosk Ordering and a\\[2pt] Unified Staff Pool at the BFC Canteen, CUHK}\\[5pt]
+SEEM3410 System Modeling and Simulation --- Team Project Report, 2026--27 Term 1\\[3pt]
+\begin{tabular}{lll}
+Fahim Bin Islam (1155183716) & Orson Chiang (1155195259) & Zhai Haoxi (1155233109)
+\end{tabular}\\[2pt]
+Code and data: \repourl
+\end{center}
+\vspace{-6pt}
+\noindent\fbox{\parbox{\dimexpr\textwidth-2\fboxsep-2\fboxrule}{\textbf{Scope.} We simulate one observed weekday lunch peak (Friday 27 November 2026, 12:30--13:30), from the moment a customer joins the kiosk line until the tray is handed back with food. Counter servers and kitchen staff are modelled as one pool of equivalent capacity. Two inputs (kiosk transaction time and back-of-house work per order) are calibrated, not measured. The service target ($\le$10\% of customers over 10 minutes) is our assumed standard, not a canteen policy; \S\ref{sec:sens} shows how the answer changes under other targets.}}
+
+%==========================================================================
+\section{System and decision problem}
+The BFC canteen on the CUHK campus has a sharp weekday lunch peak. A customer queues in a single line for one of four self-service kiosks, orders and pays, and receives a receipt. The customer then takes a tray, joins the counter line and hands the receipt to a server, who plates pre-cooked food (and any drink). Behind the counter, kitchen staff cook and replenish the dishes. \textbf{Current practice:} 4 kiosks, one first-come-first-served (FCFS) counter line, and 4 counter servers plus 6 kitchen staff throughout the peak.
+
+Following the project-clinic advice, the kiosks are one fixed line (not a decision), and servers and kitchen staff are merged into a \emph{unified pool} of $N$ staff. The pool is an \emph{equivalent-capacity approximation} of the combined counter and kitchen operations, not a claim that the 4 counter and 6 kitchen staff are fully interchangeable in practice. This keeps the model small enough to calibrate from our data and asks the operational question directly: how many staff-hours does the peak need, and when?
+
+\textbf{Decision question.} \emph{How many pool staff should be scheduled in each half-hour of the 12:30--13:30 peak ($N_1$ before 13:00, $N_2$ after), and should food-only orders get an express lane, so that at most 10\% of customers wait more than 10 minutes from joining the kiosk line to receiving food, with as few scheduled staff-hours as possible?}
+
+\textbf{Performance measures.} $T$ is a customer's time from joining the kiosk line to receiving the tray. The primary measure is $P(T>10\text{ min})$, with the assumed target $P(T>10)\le10\%$; we use a tail measure because a mean target hides the long waits that customers notice (\S\ref{sec:results}). We also report mean $T$, its 90th percentile, the counter wait, staff utilisation and staff-hours (the resource cost). \textbf{Boundary and main assumptions:} walking time between kiosk and counter is excluded (it does not depend on the decisions); pre-cooked dishes never run out, so the kitchen is represented only as staff time ($b$ per order); within the pool, any free staff-equivalent can take the next order, which is optimistic if real staff are tied to their stations; customers do not balk or renege.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[node distance=3mm and 5mm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=11mm, inner sep=2pt},
+  q/.style={draw, align=center, minimum height=9mm, inner sep=2pt, fill=black!6},
+  >={Stealth[length=2mm]}]
+\node[box] (arr) {Arrivals\\NHPP};
+\node[q, right=of arr] (kq) {Kiosk\\line};
+\node[box, right=of kq] (k) {4 kiosks\\order, pay};
+\node[q, right=of k] (cq) {Counter\\line(s)};
+\node[box, right=of cq] (pool) {Pool of $N$ staff\\handover $H$\\+ back work $b$};
+\node[box, right=of pool] (out) {Food\\received};
+\draw[->] (arr) -- (kq); \draw[->] (kq) -- (k); \draw[->] (k) -- node[above]{$t_1$} (cq);
+\draw[->] (cq) -- node[above]{$t_2$} (pool); \draw[->] (pool) -- node[above]{$t_3$} (out);
+\node[below=1mm of k, align=center] {Stage 1 (fixed)};
+\node[below=1mm of pool, align=center] {Stage 2 (decisions)};
+\end{tikzpicture}
+\caption{Process flow. $t_1,t_2,t_3$ are the counter timestamps recorded by observer B (join counter line, receipt taken, tray handed back). After a handover the staff member stays busy for $b$ minutes of back-of-house work while the customer has left.}
+\label{fig:flow}
+\end{figure}
+
+%==========================================================================
+\section{Data and input analysis}
+\textbf{Data collection.} Three team members observed the canteen on Friday 27 November 2026, 12:30--13:30. Observer A read the kiosk app's cumulative start count and counted people in the kiosk line every 10 minutes. Observer B tracked individual customers at the counter ($t_1,t_2,t_3$ and tray contents; 70 rows). Observer C recorded staffing and counted trays handed back per 10 minutes from 12:45 to 13:25. \textbf{Cleaning:} clock strings \texttt{hh.mm.ss} were parsed exactly and nothing was imputed. Records with out-of-order times (IDs 6, 13, 28), an invalid time (ID 23) or missing times were excluded pairwise, leaving 57 counter waits ($t_2-t_1$) and 53 handover times ($t_3-t_2$). The ``balked'' and ``left at kiosk'' columns could not be interpreted unambiguously, so balking is not modelled.
+
+\textbf{Arrivals (time variation).} Kiosk starts are departures from the kiosk line, not arrivals. Flow balance per 10-minute block, arrivals $=$ starts $+$ (queue at end $-$ queue at start), gives $\{32,34,55,46,28,24\}$ arrivals (219 in total). We model a non-homogeneous Poisson process (NHPP) with a rate that is constant within each block (Fig.~\ref{fig:inputs}a). At 12:30, 15 people were already waiting and all kiosks were in use.
+
+\textbf{Customer classes.} Dishes are pre-cooked, so the observers' quick/regular label does not separate orders (only 2 of 60 labelled orders were marked quick). We classify by tray content, which staff can read from the receipt: \emph{food-only} (F) versus \emph{with a drink} (D). Handover time differs between the classes: F mean 0.87 min ($n=15$), D mean 1.27 min ($n=35$); Mann--Whitney $p=0.008$, Welch $p=0.018$. The mix shifts strongly: 72\% of orders were food-only before 12:50 (13 of 18) but 8\% afterwards (3 of 39). These shares are by the time the customer joined the counter ($t_1$), so the model assigns the class at counter entry, on the same time base.
+
+\textbf{Handover time.} We fitted Gamma, lognormal, Weibull and exponential distributions by maximum likelihood to each class (Fig.~\ref{fig:inputs}b). The exponential is rejected (pooled K--S $p<0.001$). Because parameters are estimated, we use a parametric-bootstrap K--S test (500 resamples, parameters re-fitted each time). Neither Gamma (F: $p=0.10$; D: $p=0.09$) nor lognormal (F: $0.15$; D: $0.29$) is rejected at 5\%. Gamma has the lower AIC for F (18.9 vs 21.3) and the lognormal for D (60.1 vs 62.1). We use Gamma in the base case and test the lognormal in \S\ref{sec:sens}.
+
+\textbf{Kiosk transaction time} was not timed. In blocks where people waited at both snapshot times, the kiosks were presumably busy almost all the time, so (kiosk-minutes)/(starts) $=0.95$ min is an approximate upper bound on the mean (transactions spanning two blocks count in one). We calibrated the mean and coefficient of variation (CV) of a Gamma kiosk time by least squares on the six kiosk-line snapshots: 0.89 min with CV 0.5 (CV 0.75 fits almost equally well; CV 1 is tested in \S\ref{sec:sens}).
+
+\textbf{Back-of-house work $b$.} The pool model needs the staff time each order consumes beyond the visible handover. We calibrated $b$ so that the simulated current system ($N=10$, FCFS) reproduces B's mean counter wait, weighting simulated blocks by B's sample sizes. Result: $b=1.45$ staff-min per order; the 95\% CI of the observed mean wait (1.48--2.29 min) maps to $b\in[1.37,1.51]$. Each order thus costs about $1.17+1.45\approx2.6$ staff-minutes, and 10 staff can complete about 3.8 orders/min.
+
+\textbf{Conflicting data source.} C counted 126 trays in 12:45--13:25, but the calibrated model produces 147 (\S\ref{sec:val}). The base case trusts A's demand and B's waits. As an alternative, we jointly re-calibrated demand and $b$ so that the model reproduces \emph{both} B's waits and C's 126 trays: demand $\times0.81$ and $b=1.81$. This is tested in \S\ref{sec:sens}.
+
+\begin{table}[h]
+\centering
+\caption{Model inputs. Type: Obs.\ = observed; Fit = fitted to data; Cal.\ = calibrated; Ass.\ = assumed.}
+\label{tab:inputs}
+\begin{tabular}{@{}L{3.45cm}L{1.25cm}L{0.95cm}L{4.05cm}L{5.25cm}@{}}
+\toprule
+Input & Source & Type & Distribution / rule & Value (units)\\\midrule
+Arrivals to kiosk line & A & Obs. & NHPP, rate per 10 min & 32, 34, 55, 46, 28, 24 per block\\
+State at 12:30 & A & Obs. & 15 in line; 4 kiosks busy & residual kiosk time $U\cdot S_K$\\
+Kiosk breakdown & A & Obs. & kiosk 2 down & 12:31--12:33\\
+Kiosk time $S_K$ & A & Cal. & Gamma, CV 0.5 & mean 0.89 min (approx.\ bound 0.95)\\
+Order class & B & Obs. & Bernoulli, by period & $P(\text{drink})=0.28$ before 12:50, 0.92 after\\
+Handover, food-only & B & Fit & Gamma(4.05, 0.215) & mean 0.87 min, $n=15$\\
+Handover, with drink & B & Fit & Gamma(4.46, 0.285) & mean 1.27 min, $n=35$\\
+Back work $b$ & B & Cal. & constant per order & 1.45 staff-min [1.37, 1.51]\\
+Counter line at 12:30 & -- & Ass. & empty (B's first waits $<$0.5 min) & 0 orders; 5 tested\\
+Pool size $N_1/N_2$ & C & Obs. & current practice & 10/10 (4 counter + 6 kitchen)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering\includegraphics{../out/figs/fig_inputs.pdf}
+\caption{(a) Estimated arrivals and observed kiosk starts per 10 minutes. (b) Empirical CDFs of handover time by order class with fitted Gamma and lognormal CDFs.}
+\label{fig:inputs}
+\end{figure}
+
+%==========================================================================
+\section{Discrete-event simulation model and implementation}
+The model is a custom event-scheduling simulation in Python (NumPy/SciPy; heap-based future-event list; time in minutes from 12:30). \textbf{State:} kiosk line; each kiosk busy, free or down; counter line(s); each staff member idle, in handover or in back work, plus a ``leaving'' flag. Algorithm~\ref{alg:des} gives the event logic.
+
+\begin{algorithm}[h]
+\caption{Event logic of one replication (FEL = future-event list).}\label{alg:des}
+\begin{algorithmic}[1]
+\State Draw all customers' inputs from separate seeded streams (CRN); load the 12:30 state; schedule arrivals, kiosk down/up, staff change at 13:00
+\While{FEL not empty} \textbf{pop} earliest event $e$ at time $t$
+\If{$e=$ \textsc{Arrival}} join kiosk line; start a free working kiosk
+\ElsIf{$e=$ \textsc{KioskEnd}} record $t_1$; assign class (share by $t_1$) and handover time; join \Statex\hspace{2.4em}counter line (by class if express lanes); free kiosk; start next kiosk customer; offer order to idle staff
+\ElsIf{$e=$ \textsc{KioskDown/Up}} mark kiosk 2 unavailable / available
+\ElsIf{$e=$ \textsc{HandoverEnd}} record $t_3$ (customer leaves); schedule \textsc{WorkEnd} at $t+b$
+\ElsIf{$e=$ \textsc{WorkEnd}} free staff member; leave if flagged, else take next order by routing rule (record $t_2$)
+\ElsIf{$e=$ \textsc{StaffChange}} set pool to $N_2$: new staff start at once; removed staff leave after current job
+\EndIf
+\EndWhile
+\State Compute $T=t_3-\text{arrival}$ for customers arriving in [12:30, 13:30); return replication statistics
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Candidate policies} change only two pieces of logic. The schedule $N_1/N_2$ sets the \textsc{StaffChange} event. Routing sets which line a counter customer joins and which line a free staff member serves: (i) \emph{FCFS}, one line served by all staff (current practice); (ii) \emph{dedicated express}, food-only orders use their own line served only by $q$ staff, and the other $N-q$ serve only the drink line; (iii) \emph{flexible express}, $q$ staff give priority to the food-only line and the rest to the drink line, but each serves the other line when their own is empty (non-preemptive).
+
+\textbf{Initial conditions and stopping rule.} This is a terminating simulation of the observed peak, so there is no warm-up deletion. Each run starts from the observed 12:30 state: 15 people in the kiosk line, 4 at kiosks with uniform residual times, an empty counter line and idle staff. Arrivals stop at 13:30 and the run continues until every order is handed over, so no order is censored at the boundary. The 19 customers present at 12:30 load the system but are excluded from the statistics because their arrival times are unknown.
+
+\textbf{Measures.} Per replication: mean, 90th percentile and share above 10 min of $T$ over customers arriving in 12:30--13:30; mean counter wait $t_2-t_1$. \emph{Scheduled staff-hours} $=$ scheduled pool size $\times$ duration within 12:30--13:30; this is the decision variable and cost basis. Because peak orders are still being worked off after 13:30, we also report \emph{total staff-hours} $=$ scheduled hours $+$ time that staff removed at 13:00 spend finishing their last job $+$ post-peak clearance, assuming the whole 13:00--13:30 roster stays until the last back work of a peak order ends (an upper bound). Utilisation $=$ total busy time / total staff time, on the same basis. Reported values are means over replications with Student-$t$ 95\% confidence intervals (CIs). \textbf{Common random numbers (CRN):} replication $r$ uses seed $20261127+r$, split into separate streams for arrivals, kiosk times, classes, handover uniforms and initial residuals; every customer's attributes are drawn before the run, so all policies in a replication face identical customers.
+
+\subsection{Model verification}\label{sec:ver}
+\texttt{verify.py} runs eight automated tests on 1{,}200 runs (6 scenarios, including $+20\%$ demand, an initial counter line, lognormal handover and 5 kiosks; 5 policies, including both express rules; 40 seeds). (V1) Every customer is served exactly once. (V2) Arrival $\le$ kiosk start $\le t_1\le t_2\le t_3$, so all waits are non-negative. (V3) With one counter line, service starts in joining order (FCFS). (V4) No staff member serves two orders at once, concurrent jobs never exceed $N(t)$, and staff removed at 13:00 start no new job. (V5) The class is assigned at counter entry. (V6) A seed reproduces results exactly, and two staffing levels see identical arrivals and kiosk starts (CRN). (V7) Busy time equals the sum of handover and back work, and utilisation is at most 1. (V8) Analytic check: with the kiosks bypassed, Poisson arrivals at 3/min, exponential service with mean 1 min, $b=0$ and $N=4$, the simulated mean counter wait is $0.498\pm0.025$ min (30 runs of 3{,}000 min), matching the Erlang-C value 0.509 min. All tests pass.
+
+\subsection{Model validation}\label{sec:val}
+We compare the calibrated current system (10/10, FCFS; 1{,}000 replications) with observations, allowing for the sampling noise of the observed statistics (Fig.~\ref{fig:val}). (a) $b$ was fitted to one number, the overall mean counter wait (simulated 1.93 vs observed 1.89 min). The \emph{time profile} of counter waits, rising from 0.4 min at 12:30 to about 4 min after 13:10, was not fitted, and every observed block mean lies inside the simulated 95\% band for a sample of B's size. (b) Kiosk-line snapshots were used to calibrate the kiosk time, so their fit is a consistency check. One discrepancy remains: C counted 126 trays in 12:45--13:25, the model gives 147 (95\% band 135--155). Either some C counts were missed or A's starts overstate orders. We report it rather than tune it away, and test the C-consistent alternative in \S\ref{sec:sens}.
+
+\begin{figure}[h]
+\centering\includegraphics{../out/figs/fig_validation.pdf}
+\caption{Validation of the current system (10/10). (a) Mean counter wait by time of joining the counter line; the band is the 2.5--97.5\% range of the mean of a random sample of B's size. (b) Kiosk line at each 10-minute snapshot.}
+\label{fig:val}
+\end{figure}
+
+%==========================================================================
+\section{Experiment design}
+\textbf{Baseline:} current practice, 10 pool staff all hour with one FCFS counter line (10/10). \textbf{Fixed in all scenarios:} demand, four kiosks with the observed breakdown, the input distributions and $b$. \textbf{E1 (staffing):} all two-period schedules $N_1/N_2$ with $N_1\in\{8,\dots,12\}$ and $N_2\in\{8,\dots,13\}$ (30 schedules, 8--12.5 staff-hours), FCFS. \textbf{E2 (routing):} FCFS vs dedicated express ($q=1,2,3$) vs flexible express ($q=1,\dots,4$) at 10/10, 9/11, 10/11 and 11/11. \textbf{Sensitivity (\S\ref{sec:sens}):} the inputs are varied one at a time, two joint best/worst-case scenarios and the C-consistent recalibration combine them, and a demand sweep from 80\% to 120\% locates thresholds.
+
+\textbf{Uncertainty and run length.} The run length is the observed one-hour peak (plus clearing time), because demand outside it was not observed. Each scenario uses $R=1{,}000$ replications with CRN; policy differences are computed \emph{within} each replication and summarised by paired-$t$ 95\% CIs. With $R=1{,}000$, the CI half-width of mean $T$ is about 0.10 min (1.6\%) and that of a paired difference 0.01--0.08 min, far below the effects that matter (0.5--1 min). Near the target, the half-width of $P(T>10)$ is 0.7--1.0 percentage points (e.g.\ $7.1\pm0.7\%$ for 10/11), small enough to separate the schedules from the 10\% target. \textbf{Decision rule.} A schedule \emph{meets the target} only if the upper end of the 95\% CI of $P(T>10)$ is at most 10\% (marked $^\dagger$ in the tables), so that no schedule is chosen on Monte Carlo noise alone. Least schedules and the demand sweep use $R=1{,}000$ and the same rule.
+
+%==========================================================================
+\section{Results and discussion}\label{sec:results}
+\textbf{Staffing trade-off (E1).} Fig.~\ref{fig:trade} shows the staff-hours vs waiting trade-off; the curve is steep around current staffing. The current 10/10 gives mean $T=6.31$ min, but $14.5\pm1.0\%$ of customers exceed 10 minutes, missing the target. Adding \emph{one} staff member for 13:00--13:30 (10/11; $+0.5$ scheduled staff-hours, $+5\%$) lowers mean $T$ by $0.83\pm0.01$ min ($-13\%$), the 90th percentile from 9.91 to 8.42 min, and the share over 10 minutes to $7.1\pm0.7\%$, which meets the target with margin (Table~\ref{tab:staff}). Removing half a staff-hour instead (10/9) raises mean $T$ by 1.00 min and the share to 25.4\%. \textbf{Staff time including clear-up.} Because 10/11 clears the backlog sooner, post-peak clearance falls from 1.08 to 0.84 staff-hours, so total staff time rises only from 11.08 to 11.34 staff-hours ($+0.26$, about 16 staff-minutes).
+
+\textbf{Mechanism.} At 93\% utilisation, the backlog built during the 12:50--13:10 surge (up to 55 arrivals in 10 minutes against a capacity of about 38) clears slowly, so each extra staff member removes a disproportionate amount of waiting. The extra half staff-hour of 10/11 saves about $0.83\times219\approx180$ customer-minutes, about 6 customer-minutes per staff-minute; the next half-hour (11/11) saves about 140.
+
+\textbf{Shifting staff to the peak does not help.} At a fixed 10 scheduled staff-hours, 9/11 ($+0.45\pm0.04$ min) and 11/9 ($+0.14\pm0.03$) are both worse than 10/10: the surge straddles 13:00, and staff removed from either half are missed by the backlog that carries over. Among 10.5-hour schedules, 10/11 (5.48 min) is better than 11/10 (5.53 min, whose upper CI of 10.1\% just misses the target) and 9/12 (6.04 min). A mean-only target of 10 minutes would allow cutting to 9 staff-hours (10/8: mean 8.59 min), but 37\% of customers would then wait over 10 minutes; this is why the target is a tail measure.
+
+\begin{figure}[h]
+\centering\includegraphics{../out/figs/fig_tradeoff.pdf}
+\caption{Staff-hours vs waiting trade-off (E1, FCFS, $R=1{,}000$ per schedule). Blue: constant pool $N$ with 95\% CIs (in (b) narrower than the markers); grey: other two-period schedules; orange: best schedule at each staff-hour level.}
+\label{fig:trade}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Selected schedules (E1, $R=1{,}000$). Mean $\pm$ 95\% CI half-width; $^\dagger$ meets the target (upper CI $\le$10\%); total staff-h include post-peak clear-up; $\Delta$ = paired CRN difference from 10/10. Times in minutes.}
+\label{tab:staff}
+\input{tab_staffing.tex}
+\end{table}
+
+\textbf{Express lane for food-only orders (E2, Table~\ref{tab:route}).} Dedicated express lanes are harmful. A fixed number of staff cannot follow a class mix that swings from 72\% to 8\% food-only within the hour, so the lane is overloaded early (food-only orders spend 81.9 min in the system on average with $q=1$) or idle later, and the benefit of pooling is lost. The flexible express lane is statistically different from FCFS but practically identical ($|\Delta|\le0.02$ min): it speeds food-only orders slightly (4.26 to 4.13 min at $q=3$) at a similar cost to drink orders. The handover difference between classes (0.4 min) is small compared with the 2.6 staff-minutes each order consumes, most of which (the back work) does not depend on the tray. \emph{Keep a single FCFS counter line.}
+
+\begin{table}[h]
+\centering
+\caption{Order routing at the recommended staffing 10/11 (E2, $R=1{,}000$). Times in minutes; $\Delta$ = paired difference from FCFS with 95\% CI.}
+\label{tab:route}
+\input{tab_routing.tex}
+\end{table}
+
+%==========================================================================
+\section{Sensitivity analysis}\label{sec:sens}
+We vary the most uncertain inputs (Table~\ref{tab:sens}): demand ($\pm10\%$), $b$ at the ends of its calibration interval, kiosk time (CV 1; its approximate 0.95 min bound), an initial counter line, back work proportional to handover time, a constant drink share, lognormal handover times, two \emph{joint} scenarios combining the favourable or unfavourable ends, and the C-consistent recalibration (\S2). Each is run with CRN for 10/10 and 10/11, and the ladder 9/9, 9/10, 10/10, 10/11, 11/11, \dots\ is searched for the least schedule meeting the target.
+
+\begin{figure}[!t]
+\centering\includegraphics{../out/figs/fig_threshold.pdf}
+\caption{Demand threshold analysis ($R=1{,}000$ per point). (a) Least scheduled staff-hours on the ladder whose upper 95\% CI of $P(T>10)$ is $\le10\%$. (b) $P(T>10)$ for three schedules.}
+\label{fig:thr}
+\end{figure}
+
+\begin{table}[!htb]
+\centering
+\caption{Sensitivity analysis ($R=1{,}000$). $P(T>10)$ $\pm$ 95\% CI; $^\dagger$ meets the target (upper CI $\le$10\%); $\Delta$ = paired difference in mean $T$ (min); least schedule by the same rule.}
+\label{tab:sens}
+\input{tab_sensitivity.tex}
+\end{table}
+
+\textbf{The benefit of 10/11 is robust.} In every scenario 10/11 lowers mean $T$ by 0.52--1.07 min relative to 10/10, with paired CIs far from zero. Lognormal handover times, kiosk CV 1, an initial counter line, proportional back work, a constant class mix and a fifth kiosk all leave 10/11 as the least schedule. Under the conservative rule, two single inputs tip the requirement to 11/11: $b$ at its upper end (10/11 gives $9.9\pm0.9\%$) and the approximate kiosk-time upper bound ($9.3\pm0.9\%$); both still meet the target on the point estimate. The routing conclusion also holds: the flexible express lane changes mean $T$ by at most 0.04 min, and with a constant class mix it is worse (+0.10 min).
+
+\textbf{Whether the extra half staff-hour is needed depends on the load.} Fig.~\ref{fig:thr} shows that each 5\% change in demand shifts the requirement by about 0.5 staff-hours: 10/10 suffices up to 95\% of the observed demand, 10/11 is needed at 100\%, 11/11 at 105\% and 11/12 at 110\%. Above about 110\%, no schedule up to 13/13 meets the target with four kiosks, because the kiosk line becomes the bottleneck (mean kiosk wait 3.9 min at 115\%); with a fifth kiosk, 12/13 meets it again ($2.3\pm0.5\%$ at 115\%). Two scenarios lower the load enough that the current 10/10 meets the target: the joint favourable case ($4.5\pm0.6\%$) and the recalibration that matches C's tray count ($4.9\pm0.6\%$). With $b$ at its lower end alone, 10/10 gives $10.1\pm0.9\%$, which does not meet the target. The joint unfavourable case needs 12/13.
+
+\textbf{Other service targets} (E1 grid, same CI rule): $P(T>10)\le20\%$ or mean $T\le7$ min is met by the current 10/10; $P(T>10)\le15\%$ or mean $T\le6$ min needs 10/11; $P(T>10)\le5\%$ or mean $T\le5$ min needs 11 staff-hours (10/12 or 11/11).
+
+\FloatBarrier
+%==========================================================================
+\section{Recommendations and policy brief}
+\textbf{Policy brief for the BFC canteen manager.} On a busy lunch like Friday 27 November, the current 10 staff (4 counter, 6 kitchen) are 93\% busy, and one customer in seven waits over 10 minutes from joining the kiosk line to receiving food. \emph{We recommend keeping 10 staff from 12:30 and adding one staff member from 13:00 to 13:30} (+0.5 scheduled staff-hours; +0.26 hours once the shorter clear-up after 13:30 is counted). In the simulation this cuts the average time from 6.3 to 5.5 minutes ($-13\%$) and the share waiting over 10 minutes from 14.5\% to 7\%. Shifting staff from the early to the late half-hour does not help, and a separate express line for food-only orders makes waits longer, so keep one counter line. Demand decides the schedule: at 95\% of the observed demand 10/10 suffices, at 100\% 10/11, at 105\% 11/11 and at 110\% 11/12; beyond about 110\% a fifth kiosk is needed. Its principal limitation is that it rests on one observed day, and our tray count suggests demand may have been lower, in which case 10 staff suffice.
+
+\textbf{Limitations.} One observed day; balking and group orders are not modelled; kiosk time and back work are calibrated, not timed (more field timing would close this gap); the unified pool is an equivalent-capacity approximation (if staff are tied to their stations, more staff are needed); total staff-hours assume the full roster stays for the clear-up; and C's tray count is lower than the base model predicts.
+
+\textbf{References.} A.~M.~Law, \emph{Simulation Modeling and Analysis}, 5th ed., McGraw-Hill, 2015. J.~Banks, J.~S.~Carson, B.~L.~Nelson, D.~M.~Nicol, \emph{Discrete-Event System Simulation}, 5th ed., Pearson, 2010. SEEM3410 Team Project Guidelines, 2026--27 Term 1. \textbf{Code, data and seeds:} \repourl\ (and the submitted ZIP).
+
+\end{document}

@@ -1,0 +1,12 @@
+{
+  "R": 1000,
+  "trays_obs": 126,
+  "trays_sim_mean": 147.105,
+  "trays_sim_band": [
+    135.0,
+    155.0
+  ],
+  "weighted_wait_sim": 1.9322153243161324,
+  "weighted_wait_obs": 1.8865497076023392,
+  "blocks_inside": 6
+}

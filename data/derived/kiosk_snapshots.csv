@@ -1,0 +1,8 @@
+time,t_min,counter_cum,queue_inside,queue_outside,balked_raw,left_at_kiosk_raw,notes,queue_total
+12:30,0,4,5,10,na,"gr2 at 1234, g2 at 1235, g2 at 1238","kisok 2 break down 1231, fixed 1233",15
+12:40,10,45,3,3,1,0,"g2 at 1243, g2 at 1247",6
+12:50,20,80,4,1,4,4,,5
+13:00,30,128,4,8,6,4,g2 at 108,12
+13:10,40,173,4,9,8,5,"g2 at 111,g2 at 118",13
+13:20,50,212,2,0,16,5,,2
+13:30,60,238,0,0,21,5,queue empty most times,0

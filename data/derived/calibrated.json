@@ -1,0 +1,13 @@
+{
+  "kiosk_mean": 0.89,
+  "kiosk_band": [
+    0.87,
+    0.9
+  ],
+  "kiosk_cv": 0.5,
+  "back_work": 1.45,
+  "back_work_band": [
+    1.37,
+    1.51
+  ]
+}
